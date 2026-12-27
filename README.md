@@ -18,7 +18,7 @@ India AI Open, Round 2, Data Analyst (Gen AI).
 | M3 The 12 questions | `reports/answer_table.csv`, `sql/questions/` |
 | M4 Experiment | `src/experiment.py`, report section 4 |
 | M5 Dashboard | `app/` |
-| M6 CFO memo | `reports/cfo_memo.pdf` |
+| M6 CFO memo | Page 1 of `reports/report.pdf`, and on its own in `reports/cfo_memo.pdf` |
 | M7 AI judgment | `reports/ai_log.md` |
 | Bonus: habit, forecast, chat | `src/habit.py`, `src/forecast.py`, `app/ask.py` |
 

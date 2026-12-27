@@ -361,7 +361,8 @@ def main():
     pages = write_pdf(REPORTS / "cfo_memo.pdf", "CFO memo: night delivery", memo(r))
     assert pages == 1, f"The memo must fit one page, but it has {pages}"
     print("cfo_memo.pdf: 1 page")
-    print("report.pdf:", write_pdf(REPORTS / "report.pdf", "Zippto Night Owl: full report", full_report(r)), "pages")
+    whole = memo(r) + [PageBreak()] + full_report(r)            # the one-page memo is also page 1 of the report
+    print("report.pdf:", write_pdf(REPORTS / "report.pdf", "Zippto Night Owl: CFO memo and full report", whole), "pages")
 
 
 if __name__ == "__main__":
