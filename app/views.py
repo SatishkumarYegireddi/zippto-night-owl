@@ -362,7 +362,8 @@ def chat_tab():
     if r["note"]:
         st.caption(r["note"])
     if r["status"] == "unknown":
-        st.info("I can't answer that from this data. Try one of the examples above.")
+        st.info("The built-in rules don't cover that question. Try one of the examples above." if "not available" in r["note"] or "key" in r["note"]
+                else "I can't answer that from this data. Try one of the examples above.")
         return
     st.caption(f"{r['source']}. Understood as: {r['title']}")
     t = r["table"]

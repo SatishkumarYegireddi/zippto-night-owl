@@ -73,11 +73,50 @@ def test_dangerous_ai_query_is_refused(con, monkeypatch):
     assert r["status"] == "unknown" and "refused" in r["note"]
 
 
+class Reply:
+    """A pretend answer from Google."""
+    def __init__(self, status=200, text="", sql=None):
+        self.status_code, self.text = status, text
+        self.body = {"candidates": [{"content": {"parts": [{"text": sql}]}}]} if sql else {}
+
+    def json(self):
+        return self.body
+
+
+def fake_google(monkeypatch, *replies):
+    """Return the given replies one after another, and record which models were called."""
+    called, waiting = [], list(replies)
+
+    def post(url, **kwargs):
+        called.append(url.split("/")[-1].split(":")[0])
+        return waiting.pop(0)
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.setattr(ask.requests, "post", post)
+    return called
+
+
+GOOD = "```sql\nSELECT count(*) AS n FROM users;\n```"
+
+
 def test_good_ai_query_is_used(con, monkeypatch):
-    class Reply:
-        def raise_for_status(self): pass
-        def json(self):
-            return {"candidates": [{"content": {"parts": [{"text": "```sql\nSELECT count(*) AS n FROM users;\n```"}]}}]}
-    monkeypatch.setattr(ask.requests, "post", lambda *a, **k: Reply())
+    fake_google(monkeypatch, Reply(sql=GOOD))
     r = ask.answer(con, "how many users are assigned?", key="fake")
     assert r["table"].n[0] == 42000 and r["source"] == "AI-written query"
+
+
+@pytest.mark.parametrize("first", [Reply(429), Reply(503), Reply(404), Reply(200)])
+def test_second_model_is_tried_when_the_first_fails(con, monkeypatch, first):
+    called = fake_google(monkeypatch, first, Reply(sql=GOOD))
+    assert ask.answer(con, "how many users are assigned?", key="fake")["status"] == "ok"
+    assert called == list(ask.MODELS)
+
+
+@pytest.mark.parametrize("reply, reason", [
+    (Reply(400, "API key not valid. Please pass a valid API key."), "did not accept the API key"),
+    (Reply(403, "Your API key was reported as leaked."), "Create a new key"),
+    (Reply(403, "PERMISSION_DENIED"), "not allowed to use the model"),
+])
+def test_key_problems_are_explained(con, monkeypatch, reply, reason):
+    called = fake_google(monkeypatch, reply)
+    r = ask.answer(con, "orders last weekend", key="secret-key")
+    assert reason in r["note"] and "secret-key" not in r["note"] and len(called) == 1

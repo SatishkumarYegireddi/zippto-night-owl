@@ -216,20 +216,54 @@ Rules:
 Question: {question}"""
 
 
-def ai_to_sql(question, key, model=None):
+class AIUnavailable(Exception):
+    """The AI model could not be used. The message says why, without showing the key."""
+
+
+MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite")      # the second is tried if the first is busy
+
+
+def explain_error(status, message):
+    """Turn Google's error into a reason that is safe to show on a public page."""
+    message = message.lower()
+    if "leaked" in message:
+        return "Google has blocked this API key because it was found in public. Create a new key."
+    if "api key" in message and status in (400, 401, 403):
+        return f"Google did not accept the API key (error {status}). Check the key in Secrets, or create a new one."
+    reasons = {402: "the Google project has run out of credit", 403: "this key's Google project is not allowed to use the model",
+               404: "the model name was not found", 429: "the free usage limit has been reached, so try again later"}
+    reason = reasons.get(status, "Google's service is busy" if status >= 500 else "Google rejected the request")
+    return f"AI model not available: {reason} (error {status})."
+
+
+def ai_to_sql(question, key):
     """Ask Gemini for a query. Returns SQL, or None if it says it cannot answer."""
-    model = model or os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
     tables = "\n".join(f"- {name}: {text}" for name, text in TABLES.items())
-    reply = requests.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        headers={"x-goog-api-key": key},           # in a header, so it never appears in a URL or log
-        json={"contents": [{"parts": [{"text": PROMPT.format(tables=tables, question=question[:500])}]}],
-              "generationConfig": {"temperature": 0}},
-        timeout=20)
-    reply.raise_for_status()
-    text = "".join(part.get("text", "") for part in reply.json()["candidates"][0]["content"]["parts"])
-    text = re.sub(r"^```(sql)?|```$", "", text.strip(), flags=re.M).strip().rstrip(";")
-    return None if "CANNOT_ANSWER" in text else text
+    body = {"contents": [{"parts": [{"text": PROMPT.format(tables=tables, question=question[:500])}]}]}
+    chosen = os.environ.get("GEMINI_MODEL", "").strip()
+    problem = ""
+    for model in dict.fromkeys([chosen, *MODELS] if chosen else MODELS):       # no repeats, order kept
+        try:
+            reply = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": key.strip()},    # in a header, so it never appears in a URL or log
+                json=body, timeout=30)
+        except requests.RequestException:
+            problem = "AI model not available: it took too long or could not be reached."
+            continue
+        if reply.status_code != 200:
+            problem = explain_error(reply.status_code, reply.text)
+            if reply.status_code in (404, 429) or reply.status_code >= 500:
+                continue                                    # another model may still work
+            raise AIUnavailable(problem)                    # a key problem will not fix itself
+        try:
+            text = "".join(part.get("text", "") for part in reply.json()["candidates"][0]["content"]["parts"])
+        except (KeyError, IndexError, ValueError):
+            problem = "AI model not available: it sent back an empty reply."
+            continue
+        text = re.sub(r"^```(sql)?|```$", "", text.strip(), flags=re.M).strip().rstrip(";")
+        return None if "CANNOT_ANSWER" in text else text
+    raise AIUnavailable(problem)
 
 
 # ---------- 4. Put it together ----------
@@ -246,8 +280,8 @@ def answer(con, question, key=None):
             note = "The AI model said this data cannot answer that question."
         except NotAllowed as e:
             note = f"The AI-written query was refused ({e})"
-        except Exception:                 # no internet, bad key, rate limit, odd reply
-            note = "The AI model is not available right now."
+        except AIUnavailable as e:
+            note = str(e)
     match = rules_to_sql(question)
     if match is None:
         return {"status": "unknown", "note": note}

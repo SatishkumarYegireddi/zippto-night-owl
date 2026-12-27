@@ -67,7 +67,7 @@ secrets. Never put a key in the code.
 GEMINI_API_KEY = "your key"
 ```
 
-The model name can be changed with the `GEMINI_MODEL` environment variable.
+It uses `gemini-3.8-flash`, then `gemini-3.5-flash-lite` if the first is busy. To try another model first, add a `GEMINI_MODEL` line.
 
 ## Main definitions
 
