@@ -1,0 +1,123 @@
+no,question,answer,note,query,checked
+1,How many delivered orders are there after cleaning (all 16 weeks)?,"316,981",,"-- Q1. How many delivered orders are there after cleaning (all 16 weeks)?
+SELECT count(*) AS delivered_orders
+FROM fact_orders;",Match
+2,"Net GMV (GMV minus refunds) by city since launch, ranked.","(1) Bengaluru ₹32,123,772; (2) Mumbai ₹29,164,027; (3) Gurugram ₹17,017,373; (4) Hyderabad ₹16,815,853",,"-- Q2. Net GMV (GMV minus refunds) by city since launch, ranked.
+SELECT rank() OVER (ORDER BY sum(gmv - refund_amount) DESC) AS city_rank,
+       city,
+       sum(gmv)                 AS gmv,
+       sum(refund_amount)       AS refunds,
+       sum(gmv - refund_amount) AS net_gmv
+FROM fact_orders
+WHERE since_launch
+GROUP BY city
+ORDER BY city_rank;",Match
+3,Share of orders since launch that are night orders (%).,16.89%,,"-- Q3. Share of orders since launch that are night orders (%).
+SELECT count(*) FILTER (WHERE is_night) AS night_orders,
+       count(*)                         AS all_orders,
+       100.0 * night_orders / all_orders AS night_share_pct
+FROM fact_orders
+WHERE since_launch;",Match
+4,Average order value (GMV) of night and of day orders since launch.,Night ₹475.08; Day ₹575.30,,"-- Q4. Average order value (GMV) of night and of day orders since launch.
+SELECT CASE WHEN is_night THEN 'Night' ELSE 'Day' END AS period,
+       count(*) AS orders,
+       sum(gmv) / count(*) AS avg_order_value
+FROM fact_orders
+WHERE since_launch
+GROUP BY period
+ORDER BY period DESC;",Match
+5,On-time % (delivered within the promised minutes) for night and day orders since launch.,Night 80.31%; Day 66.58%,"Night promises 15 minutes and day promises 10, so the two are not like for like.","-- Q5. On-time % (delivered within the promised minutes) for night and day orders since launch.
+-- Night orders are promised in 15 minutes and day orders in 10, so this is not like for like.
+SELECT CASE WHEN is_night THEN 'Night' ELSE 'Day' END AS period,
+       count(*) AS orders,
+       count(*) FILTER (WHERE delivered_minutes <= promised_minutes) AS on_time_orders,
+       100.0 * on_time_orders / orders AS on_time_pct
+FROM fact_orders
+WHERE since_launch
+GROUP BY period
+ORDER BY period DESC;",Match
+6,Contribution margin per order for night and day orders since launch.,Night -₹21.52; Day ₹97.17,"Follows the cost sheet, which does not deduct refunds. Includes the full night store bill.","-- Q6. Contribution margin per order for night and day orders since launch.
+-- The store cost comes from store_nights (every open store, every night), so nights
+-- with no orders are included.
+WITH totals AS (
+    SELECT is_night, count(*) AS orders, sum(variable_margin) AS margin_before_store_cost
+    FROM fact_orders
+    WHERE since_launch
+    GROUP BY is_night
+), bill AS (
+    SELECT TRUE AS is_night, sum(store_cost) AS store_cost FROM store_nights
+    UNION ALL
+    SELECT FALSE, 0
+)
+SELECT CASE WHEN is_night THEN 'Night' ELSE 'Day' END AS period,
+       orders,
+       margin_before_store_cost,
+       store_cost,
+       (margin_before_store_cost - store_cost) / orders AS margin_per_order
+FROM totals JOIN bill USING (is_night)
+ORDER BY period DESC;",Match
+7,Which city has the most negative contribution margin per night order?,Hyderabad (-₹52.14 per night order),,"-- Q7. Which city has the most negative contribution margin per night order?
+WITH night AS (
+    SELECT city, count(*) AS night_orders, sum(variable_margin) AS margin_before_store_cost
+    FROM fact_orders
+    WHERE since_launch AND is_night
+    GROUP BY city
+), cost AS (
+    SELECT city, sum(store_cost) AS store_cost FROM store_nights GROUP BY city
+)
+SELECT city, night_orders, margin_before_store_cost, store_cost,
+       (margin_before_store_cost - store_cost) / night_orders AS margin_per_night_order
+FROM night JOIN cost USING (city)
+ORDER BY margin_per_night_order;",Match
+8,"Night repeat rate: of customers with a night order since launch, what % placed 2 or more?",85.72%,,"-- Q8. Night repeat rate: of customers with a night order since launch, what % placed 2 or more?
+WITH per_customer AS (
+    SELECT customer_id, count(*) AS night_orders
+    FROM fact_orders
+    WHERE since_launch AND is_night
+    GROUP BY customer_id
+)
+SELECT count(*) AS night_customers,
+       count(*) FILTER (WHERE night_orders >= 2) AS repeat_customers,
+       100.0 * repeat_customers / night_customers AS night_repeat_rate_pct
+FROM per_customer;",Match
+9,Refund rate (refunded GMV as % of GMV) for night and day orders since launch.,Night 2.72%; Day 1.81%,,"-- Q9. Refund rate (refunded GMV as % of GMV) for night and day orders since launch.
+-- A refund counts in the period of the order it belongs to.
+SELECT CASE WHEN is_night THEN 'Night' ELSE 'Day' END AS period,
+       sum(gmv) AS gmv,
+       sum(refund_amount) AS refunded_gmv,
+       100.0 * sum(refund_amount) / sum(gmv) AS refund_rate_pct
+FROM fact_orders
+WHERE since_launch
+GROUP BY period
+ORDER BY period DESC;",Match
+10,How many duplicate order rows did you remove?,"3,579","Order rows only. 123 repeated refund rows were also removed (3,702 rows in total).","-- Q10. How many duplicate order rows did you remove?
+-- Extra copies of an order_id among ORDER rows. Repeated refund rows are shown separately.
+SELECT count(*) FILTER (WHERE status <> 'REFUNDED')
+         - count(DISTINCT order_id) FILTER (WHERE status <> 'REFUNDED') AS duplicate_order_rows,
+       count(*) FILTER (WHERE status = 'REFUNDED')
+         - count(DISTINCT order_id) FILTER (WHERE status = 'REFUNDED')  AS duplicate_refund_rows
+FROM raw_orders;",Match
+11,How many raw rows have timestamps in UTC?,"102,224",Counted on the raw file before any cleaning.,"-- Q11. How many raw rows have timestamps in UTC?
+-- Counted on the untouched raw file, before anything is removed.
+SELECT count(*) AS utc_rows,
+       (SELECT count(*) FROM raw_orders) AS raw_rows
+FROM raw_orders
+WHERE created_at LIKE '%Z';",Match
+12,"Experiment: night orders per ASSIGNED user in each group since launch, and the % lift.",Free delivery 0.7467; control 0.6501; lift +14.85%,"Divided by all assigned users, including those with no night orders.","-- Q12. Experiment: night orders per ASSIGNED user in each group since launch, and the % lift.
+-- Starts from the assignment table, so users with no night orders are counted.
+WITH per_group AS (
+    SELECT e.experiment_group,
+           count(DISTINCT e.customer_id) AS assigned_users,
+           count(f.order_id)             AS night_orders
+    FROM experiment e
+    LEFT JOIN fact_orders f
+           ON f.customer_id = e.customer_id AND f.since_launch AND f.is_night
+    GROUP BY e.experiment_group
+)
+SELECT t.assigned_users AS free_users,    t.night_orders AS free_night_orders,
+       c.assigned_users AS control_users, c.night_orders AS control_night_orders,
+       1.0 * t.night_orders / t.assigned_users AS free_orders_per_user,
+       1.0 * c.night_orders / c.assigned_users AS control_orders_per_user,
+       100.0 * (free_orders_per_user / control_orders_per_user - 1) AS lift_pct
+FROM per_group t, per_group c
+WHERE t.experiment_group = 'free_delivery' AND c.experiment_group = 'control';",Match

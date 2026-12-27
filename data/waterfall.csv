@@ -1,0 +1,7 @@
+step,change,rows_left
+Raw rows in orders.csv,340249,340249
+Move refund rows to their own table,-10128,330121
+Remove duplicate order rows,-3579,326542
+Remove test orders,-900,325642
+Remove cancelled orders,-8661,316981
+Clean delivered orders,316981,316981

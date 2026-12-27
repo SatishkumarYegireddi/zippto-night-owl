@@ -1,0 +1,21 @@
+issue,rows_affected,fix,before,after,why_it_matters
+Refunds stored as negative rows,10128,Moved to a refunds table and joined back to the original order (id without '-R'),340249,330121,Would add fake orders and pull down average order value
+Duplicate order rows,3579,"Kept one row per order_id. Only 1,091 are exact copies; the rest differ in city spelling or time format",330121,326542,Would count the same order twice
+Duplicate refund rows,123,Kept one row per refund id,10128,10005,Would subtract the same refund twice
+Test orders,917,Removed using is_test. 900 were left after removing duplicates,326542,325642,₹1 orders by a QA account are not real sales
+Cancelled orders,8793,"Removed, because the questions use delivered orders. 8,661 real ones after removing duplicates",325642,316981,No sale and no delivery cost
+Timestamps in UTC,102224,Added 5h30m to rows ending in 'Z'. Other rows were already IST,102224,0,"Without this, 23,876 night orders would be counted instead of 29,343"
+City spelling variants,102359,Mapped 13 spellings to 4 official names,13,4,City totals would be split
+Refund time differs from order time,4303,"Refund counted in the period of its ORDER, not its own timestamp (always 6 hours later)",4303,0,These refunds would switch between night and day
+Unknown city spelling,0,None found,0,0,Check only
+Unreadable timestamp,0,None found,0,0,Check only
+"Copies of one order that disagree on money, status or time",0,None found,0,0,Check only
+Order city differs from store city,0,None found,0,0,Check only
+"Unknown customer, store or rider",0,None found,0,0,Check only
+Refund with no matching clean order,0,None found,0,0,Check only
+Refund larger than the order,0,None found,0,0,Check only
+Delivered order with no delivery time,0,None found,0,0,Check only
+Zero or negative GMV or delivery time,0,None found,0,0,Check only
+"Customer missing from the experiment, or assigned twice",0,None found,0,0,Check only
+Night order before launch or at a store closed at night,0,None found,0,0,Check only
+Open store-nights with no orders,0,"None found, but the cost table would still charge them",0,0,Check only
